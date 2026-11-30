@@ -1,0 +1,189 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{userId}
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //   - displayName: string
+    //   - photoURL: string
+    //   - createdAt: timestamp
+    //   - settings: map (optional)
+    //     - isRemindersEnabled: bool
+    //     - isTimerAlertEnabled: bool
+    //     - selectedAlertSound: string
+    //     - reminderTime: string
+    //     - theme: string (light/dark)
+    //
+    // Collection: /users/{userId}/habits/{habitId}
+    // Fields:
+    //   - id: string (required)
+    //   - userId: string (required)
+    //   - name: string (required)
+    //   - type: string (ritual/pattern)
+    //   - color: string
+    //   - textColor: string
+    //   - subtitle: string
+    //   - iconName: string
+    //   - isArchived: bool
+    //   - createdAt: timestamp
+    //
+    // Collection: /users/{userId}/logs/{logId}
+    // Fields:
+    //   - id: string (required)
+    //   - habitId: string (required)
+    //   - userId: string (required)
+    //   - date: string (YYYY-MM-DD)
+    //   - timestamp: timestamp
+    //
+    // Collection: /users/{userId}/countdowns/{countdownId}
+    // Fields:
+    //   - title: string (required, 1-100 chars)
+    //   - targetDate: string (required, ISO datetime, <= 40 chars)
+    //   - startDate: string (optional, ISO datetime, <= 40 chars)
+    //   - note: string (optional, <= 300 chars)
+    //   - color: string (optional, <= 30 chars)
+    //   - isPinned: bool (optional)
+    //   - userId: string (required)
+    //   - createdAt: timestamp
+    //
+    // Collection: /users/{userId}/timers/{timerId}
+    // Fields:
+    //   - title: string (required)
+    //   - duration: number (required)
+    //   - remaining: number (required)
+    //   - isRunning: bool (required)
+    //   - userId: string (required)
+    //   - isPinned: bool
+    //   - createdAt: timestamp
+    //
+    // Collection: /users/{userId}/messages/{messageId}
+    // Fields:
+    //   - id: string (required)
+    //   - role: string (user/assistant)
+    //   - content: string (required)
+    //   - createdAt: timestamp
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // Domain Validators
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email']) &&
+             data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             (!('settings' in data) || (
+               data.settings is map &&
+               (!('isRemindersEnabled' in data.settings) || data.settings.isRemindersEnabled is bool) &&
+               (!('isTimerAlertEnabled' in data.settings) || data.settings.isTimerAlertEnabled is bool) &&
+               (!('selectedAlertSound' in data.settings) || data.settings.selectedAlertSound is string) &&
+               (!('reminderTime' in data.settings) || data.settings.reminderTime is string) &&
+               (!('theme' in data.settings) || data.settings.theme in ['light', 'dark'])
+             ));
+    }
+
+    function isValidHabit(data, userId) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'type']) &&
+             data.userId == userId &&
+             data.type in ['ritual', 'pattern'] &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             (!('timerDuration' in data) || (data.timerDuration is number && data.timerDuration >= 0)) &&
+             (!('timerRemaining' in data) || (data.timerRemaining is number && data.timerRemaining >= 0));
+    }
+
+    function isValidLog(data, userId) {
+      return data.keys().hasAll(['id', 'habitId', 'userId', 'date']) &&
+             data.userId == userId &&
+             isValidDateString(data.date);
+    }
+
+    function isValidCountdown(data, userId) {
+      return data.keys().hasAll(['title', 'targetDate', 'userId']) &&
+             data.keys().hasOnly(['id', 'title', 'targetDate', 'startDate', 'note', 'color', 'isPinned', 'createdAt', 'userId']) &&
+             data.userId == userId &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.targetDate is string && data.targetDate.size() > 0 && data.targetDate.size() <= 40 &&
+             (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 40)) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             (!('color' in data) || (data.color is string && data.color.size() <= 30)) &&
+             (!('isPinned' in data) || data.isPinned is bool);
+    }
+
+    function isValidTimer(data, userId) {
+      return data.keys().hasAll(['title', 'duration', 'remaining', 'isRunning', 'userId']) &&
+             data.userId == userId &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 100 &&
+             data.duration is number && data.duration >= 0 &&
+             data.remaining is number && data.remaining >= 0 &&
+             data.isRunning is bool &&
+             (!('isPinned' in data) || data.isPinned is bool);
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['id', 'role', 'content']) &&
+             data.role in ['user', 'assistant'] &&
+             data.content is string && data.content.size() > 0;
+    }
+
+    // Rules
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+
+      match /habits/{habitId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidHabit(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidHabit(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /logs/{logId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidLog(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidLog(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /countdowns/{countdownId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidCountdown(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidCountdown(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isOwner(userId);
+      }
+
+      match /timers/{timerId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTimer(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidTimer(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /messages/{messageId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMessage(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

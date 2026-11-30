@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-headline: "Outfit", sans-serif;
+
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  
+  --color-secondary: var(--secondary);
+  --color-on-secondary: var(--on-secondary);
+
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline-variant: var(--outline-variant);
+}
+
+:root {
+  --background: #fdfdfb;
+  --surface: #fdfdfb;
+  --surface-container: #f4f5f0;
+  --surface-container-low: #f9faf5;
+  --surface-container-high: #eceee4;
+  --surface-container-highest: #e4e7d9;
+  
+  --primary: #7d8f5f;
+  --on-primary: #ffffff;
+  
+  --secondary: #a68a56;
+  --on-secondary: #ffffff;
+
+  --on-surface: #1a1d17;
+  --on-surface-variant: #5c6258;
+  --outline-variant: #e4e7d9;
+}
+
+.dark {
+  --background: #0f110c;
+  --surface: #0f110c;
+  --surface-container: #1a1d17;
+  --surface-container-low: #141711;
+  --surface-container-high: #242820;
+  --surface-container-highest: #2d3329;
+  
+  --primary: #a3b18a;
+  --on-primary: #0f110c;
+  
+  --secondary: #c3a069;
+  --on-secondary: #0f110c;
+
+  --on-surface: #e5e7eb;
+  --on-surface-variant: #8b9285;
+  --outline-variant: #2d3329;
+}
+
+@layer base {
+  body {
+    @apply bg-background text-on-surface font-sans antialiased;
+  }
+
+  /* Custom Scrollbar Styling */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #2d3329;
+    border-radius: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #a3b18a;
+  }
+
+  /* Firefox */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2d3329 transparent;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}

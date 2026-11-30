@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores user-specific settings and profile information.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique identifier for the user." },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string", "format": "uri" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "isRemindersEnabled": { "type": "boolean" },
+            "isTimerAlertEnabled": { "type": "boolean" },
+            "selectedAlertSound": { "type": "string" },
+            "reminderTime": { "type": "string" },
+            "theme": { "type": "string", "enum": ["light", "dark"] }
+          }
+        }
+      },
+      "required": ["uid", "email"]
+    },
+    "Habit": {
+      "title": "Habit Definition",
+      "description": "Defines a habit a user wants to track.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "progress": { "type": "number" },
+        "color": { "type": "string" },
+        "textColor": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "streak": { "type": "number" },
+        "type": { "type": "string", "enum": ["ritual", "pattern"] },
+        "completed": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "order": { "type": "number" },
+        "timerDuration": { "type": "number", "description": "Optional timer duration in seconds." },
+        "timerRemaining": { "type": "number", "description": "Remaining timer in seconds." },
+        "reminderFrequency": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "reminderTime": { "type": "string" },
+        "reminderDayOfWeek": { "type": "number" },
+        "reminderDayOfMonth": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "type"]
+    },
+    "HabitLog": {
+      "title": "Habit Log Entry",
+      "description": "Records a completion or occurrence of a habit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "habitId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "completed": { "type": "boolean" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "habitId", "date"]
+    },
+    "Timer": {
+      "title": "Timer Definition",
+      "description": "Defines a timer for a specific user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "duration": { "type": "number" },
+        "remaining": { "type": "number" },
+        "isRunning": { "type": "boolean" },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "duration", "remaining", "isRunning"]
+    },
+    "Countdown": {
+      "title": "Countdown Event",
+      "description": "Defines a target date countdown for milestones, challenges, and events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetDate": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "startDate": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "color": { "type": "string", "maxLength": 30 },
+        "isPinned": { "type": "boolean" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "targetDate", "userId"]
+    },
+    "Message": {
+      "title": "Chat Message",
+      "description": "Stores a message from the chat history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "role", "content"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile document."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": "Habit",
+      "description": "Habit definitions for a specific user."
+    },
+    "/users/{userId}/logs/{logId}": {
+      "schema": "HabitLog",
+      "description": "Activity logs for habits."
+    },
+    "/users/{userId}/countdowns/{countdownId}": {
+      "schema": "Countdown",
+      "description": "Target date countdowns for a specific user."
+    },
+    "/users/{userId}/timers/{timerId}": {
+      "schema": "Timer",
+      "description": "Timers for a specific user."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Chat history for a specific user."
+    }
+  }
+}
