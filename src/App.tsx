@@ -119,7 +119,7 @@ import {
   Sparkles,
   ExternalLink,
   MoreHorizontal,
-  Hourglass
+  Clock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -157,17 +157,16 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { cn } from './lib/utils';
 import { 
   Milestone, 
   Message, 
   Habit,
   Timer as TimerType,
-  Countdown
+  StopwatchLap,
+  StopwatchSession
 } from './types';
-import { CountdownView } from './components/CountdownView';
-import { AddCountdownModal } from './components/AddCountdownModal';
+import { StopwatchView } from './components/StopwatchView';
 import { TimerView } from './components/TimerView';
 import { AddTimerModal } from './components/AddTimerModal';
 
@@ -787,9 +786,13 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(localStorage.getItem('google_access_token'));
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [countdowns, setCountdowns] = useState<Countdown[]>([]);
-  const [isAddCountdownModalOpen, setIsAddCountdownModalOpen] = useState(false);
-  const [countdownToEdit, setCountdownToEdit] = useState<Countdown | null>(null);
+  const [stopwatchSessions, setStopwatchSessions] = useState<StopwatchSession[]>([]);
+  const [stopwatchElapsedMs, setStopwatchElapsedMs] = useState(0);
+  const [stopwatchIsRunning, setStopwatchIsRunning] = useState(false);
+  const [stopwatchLaps, setStopwatchLaps] = useState<StopwatchLap[]>([]);
+  const [stopwatchLabel, setStopwatchLabel] = useState('');
+  const stopwatchStartRef = useRef<number | null>(null);
+  const stopwatchAccumulatedRef = useRef<number>(0);
   const [timers, setTimers] = useState<TimerType[]>([]);
   const [isAddTimerModalOpen, setIsAddTimerModalOpen] = useState(false);
   const [timerToEdit, setTimerToEdit] = useState<TimerType | null>(null);
@@ -1153,15 +1156,15 @@ export default function App() {
       handleFirestoreError(error, OperationType.GET, `users/${user.uid}/logs`);
     });
 
-    const countdownsQuery = query(collection(db, `users/${user.uid}/countdowns`), orderBy('createdAt', 'desc'));
-    const unsubscribeCountdowns = onSnapshot(countdownsQuery, (snapshot) => {
-      const countdownsData = snapshot.docs.map(doc => ({
+    const stopwatchesQuery = query(collection(db, `users/${user.uid}/stopwatches`), orderBy('createdAt', 'desc'));
+    const unsubscribeStopwatches = onSnapshot(stopwatchesQuery, (snapshot) => {
+      const stopwatchesData = snapshot.docs.map(doc => ({
         ...doc.data(),
         id: doc.id
-      } as Countdown));
-      setCountdowns(countdownsData);
+      } as StopwatchSession));
+      setStopwatchSessions(stopwatchesData);
     }, (error) => {
-      handleFirestoreError(error, OperationType.GET, `users/${user.uid}/countdowns`);
+      handleFirestoreError(error, OperationType.GET, `users/${user.uid}/stopwatches`);
     });
 
     const timersQuery = query(collection(db, `users/${user.uid}/timers`), orderBy('createdAt', 'desc'));
@@ -1218,7 +1221,7 @@ export default function App() {
     return () => {
       unsubscribeHabits();
       unsubscribeLogs();
-      unsubscribeCountdowns();
+      unsubscribeStopwatches();
       unsubscribeTimers();
       unsubscribeUser();
       unsubscribeMessages();
@@ -1627,60 +1630,95 @@ export default function App() {
     setHabitToEdit(null);
   };
 
-  const handleAddCountdown = async (newCountdown: Omit<Countdown, 'id'>) => {
-    if (!user) return;
-    const countdownData: Record<string, any> = {
-      title: newCountdown.title.trim().slice(0, 100),
-      targetDate: newCountdown.targetDate.slice(0, 40),
-      startDate: (newCountdown.startDate || new Date().toISOString()).slice(0, 40),
-      note: (newCountdown.note || '').trim().slice(0, 300),
-      color: (newCountdown.color || '#7d8f5f').slice(0, 30),
-      isPinned: Boolean(newCountdown.isPinned),
+  // Drift-free stopwatch tick that continues accurately even when switching tabs
+  useEffect(() => {
+    if (!stopwatchIsRunning) return;
+    const interval = setInterval(() => {
+      if (stopwatchStartRef.current !== null) {
+        setStopwatchElapsedMs(
+          stopwatchAccumulatedRef.current + (Date.now() - stopwatchStartRef.current)
+        );
+      }
+    }, 31);
+    return () => clearInterval(interval);
+  }, [stopwatchIsRunning]);
+
+  const handleStopwatchStartPause = () => {
+    if (stopwatchIsRunning) {
+      if (stopwatchStartRef.current !== null) {
+        const total =
+          stopwatchAccumulatedRef.current + (Date.now() - stopwatchStartRef.current);
+        stopwatchAccumulatedRef.current = total;
+        stopwatchStartRef.current = null;
+        setStopwatchElapsedMs(total);
+      }
+      setStopwatchIsRunning(false);
+    } else {
+      stopwatchStartRef.current = Date.now();
+      setStopwatchIsRunning(true);
+    }
+  };
+
+  const handleStopwatchReset = () => {
+    setStopwatchIsRunning(false);
+    stopwatchStartRef.current = null;
+    stopwatchAccumulatedRef.current = 0;
+    setStopwatchElapsedMs(0);
+    setStopwatchLaps([]);
+  };
+
+  const handleStopwatchLap = () => {
+    if (!stopwatchIsRunning || stopwatchLaps.length >= 100) return;
+    const currentTotal =
+      stopwatchStartRef.current !== null
+        ? stopwatchAccumulatedRef.current + (Date.now() - stopwatchStartRef.current)
+        : stopwatchElapsedMs;
+    const prevTotal =
+      stopwatchLaps.length > 0 ? stopwatchLaps[stopwatchLaps.length - 1].totalMs : 0;
+    const splitMs = Math.max(0, currentTotal - prevTotal);
+    setStopwatchLaps((prev) => [
+      ...prev,
+      {
+        lapNumber: prev.length + 1,
+        splitMs,
+        totalMs: currentTotal,
+      },
+    ]);
+  };
+
+  const handleSaveStopwatchSession = async () => {
+    if (!user || stopwatchElapsedMs <= 0) return;
+    const cleanTitle = (stopwatchLabel.trim() || 'Stopwatch Session').slice(0, 100);
+    const cleanLaps = stopwatchLaps.slice(0, 100).map((lap) => ({
+      lapNumber: lap.lapNumber,
+      splitMs: lap.splitMs,
+      totalMs: lap.totalMs,
+    }));
+
+    const sessionData = {
+      title: cleanTitle,
+      elapsedMs: Math.round(stopwatchElapsedMs),
+      laps: cleanLaps,
+      recordedAt: new Date().toISOString().slice(0, 40),
       userId: user.uid,
-      createdAt: serverTimestamp()
+      createdAt: serverTimestamp(),
     };
 
     try {
-      await addDoc(collection(db, `users/${user.uid}/countdowns`), countdownData);
+      await addDoc(collection(db, `users/${user.uid}/stopwatches`), sessionData);
+      setStopwatchLabel('');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/countdowns`);
+      handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/stopwatches`);
     }
   };
 
-  const handleDeleteCountdown = async (id: string) => {
+  const handleDeleteStopwatchSession = async (id: string) => {
     if (!user) return;
     try {
-      await deleteDoc(doc(db, `users/${user.uid}/countdowns`, id));
+      await deleteDoc(doc(db, `users/${user.uid}/stopwatches`, id));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/countdowns/${id}`);
+      handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/stopwatches/${id}`);
     }
-  };
-
-  const handleUpdateCountdown = async (updatedCountdown: Countdown) => {
-    if (!user) return;
-    const { id } = updatedCountdown;
-    const finalCountdown: Record<string, any> = {
-      title: updatedCountdown.title.trim().slice(0, 100),
-      targetDate: updatedCountdown.targetDate.slice(0, 40),
-      note: (updatedCountdown.note || '').trim().slice(0, 300),
-      color: (updatedCountdown.color || '#7d8f5f').slice(0, 30),
-      isPinned: Boolean(updatedCountdown.isPinned),
-      userId: user.uid,
-    };
-    if (updatedCountdown.startDate) {
-      finalCountdown.startDate = updatedCountdown.startDate.slice(0, 40);
-    }
-
-    try {
-      await setDoc(doc(db, `users/${user.uid}/countdowns`, id), finalCountdown, { merge: true });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/countdowns/${id}`);
-    }
-  };
-
-  const handleEditCountdown = (countdown: Countdown) => {
-    setCountdownToEdit(countdown);
-    setIsAddCountdownModalOpen(true);
   };
 
   const handleAddTimer = async (newTimer: Omit<TimerType, 'id'>) => {
@@ -1960,71 +1998,7 @@ Rules:
         }));
 
       const callChatApi = async (contents: any, tools?: any) => {
-        const isGeminiModel = aiModel.startsWith('gemini-') && !aiModel.includes('/');
-
-        if (isGeminiModel) {
-          console.log(`[Frontend] Calling Gemini API directly (Model: ${aiModel})`);
-          
-          // Robust key detection: Try baked-in Vite define, then runtime global process
-          let apiKey = process.env.GEMINI_API_KEY;
-          
-          // Fallback to runtime global process if baked-in is empty or placeholder
-          if (!apiKey || apiKey.length < 10 || apiKey.includes('YOUR_') || apiKey.includes('TODO')) {
-            try {
-              const runtimeKey = (window as any).process?.env?.GEMINI_API_KEY;
-              if (runtimeKey && runtimeKey.length > 10 && !runtimeKey.includes('TODO')) {
-                apiKey = runtimeKey;
-              }
-            } catch (e) {}
-          }
-          
-          const isPlaceholder = !apiKey || apiKey.length < 10 || apiKey.includes('YOUR_') || apiKey.includes('TODO');
-          
-          if (isPlaceholder) {
-            throw new Error("Gemini API key is not configured. If you are using the Free Tier, please go to the 'Secrets' tab (lock icon 🔒) and click 'Apply Changes' to activate your key.");
-          }
-
-          const ai = new GoogleGenAI({ apiKey });
-          
-          const config: any = {
-            systemInstruction,
-            tools: tools ? [{ functionDeclarations: tools }] : undefined
-          };
-
-          // Set thinkingLevel to MINIMAL for Gemini 3 Flash models to avoid "thought signature" errors
-          // CRITICAL: ThinkingLevel.MINIMAL is NOT available for Pro models
-          if (aiModel.includes('gemini-3') && aiModel.includes('flash')) {
-            config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
-          }
-
-          try {
-            const response = await ai.models.generateContent({
-              model: aiModel,
-              contents,
-              config
-            });
-
-            return {
-              candidates: [{
-                content: {
-                  role: "model",
-                  parts: response.candidates?.[0]?.content?.parts || []
-                },
-                finishReason: response.candidates?.[0]?.finishReason || "STOP"
-              }]
-            };
-          } catch (err: any) {
-            console.error("Gemini SDK Error:", err);
-            if (err.message?.includes("API key not valid")) {
-              throw new Error("The Gemini API key is invalid. If you are using the Free Tier, please click 'Apply Changes' in the Secrets tab to refresh it. If you provided your own key, please check it for typos.");
-            }
-            throw err;
-          }
-        }
-
-        // Fallback to backend for OpenRouter/other models
         const apiUrl = 'api/chat';
-        console.log(`[Frontend] Calling Backend API for OpenRouter: ${apiUrl} (Model: ${aiModel})`);
         
         const res = await fetch(apiUrl, {
           method: 'POST',
@@ -2360,7 +2334,7 @@ Rules:
               {[
                 { name: 'Home', icon: Home },
                 { name: 'Habits', icon: CheckCircle2 },
-                { name: 'Countdown', icon: Hourglass },
+                { name: 'Stopwatch', icon: Clock },
                 { name: 'Timer', icon: Timer },
                 { name: 'Progress', icon: Activity },
                 { name: 'Settings', icon: Settings },
@@ -3274,16 +3248,19 @@ Rules:
             </div>
           )}
 
-          {activeTab === 'Countdown' && (
-            <CountdownView
-              countdowns={countdowns}
-              onAdd={() => {
-                setCountdownToEdit(null);
-                setIsAddCountdownModalOpen(true);
-              }}
-              onEdit={handleEditCountdown}
-              onDelete={handleDeleteCountdown}
-              onTogglePin={(countdown) => handleUpdateCountdown({ ...countdown, isPinned: !countdown.isPinned })}
+          {activeTab === 'Stopwatch' && (
+            <StopwatchView
+              elapsedMs={stopwatchElapsedMs}
+              isRunning={stopwatchIsRunning}
+              laps={stopwatchLaps}
+              label={stopwatchLabel}
+              sessions={stopwatchSessions}
+              onLabelChange={setStopwatchLabel}
+              onStartPause={handleStopwatchStartPause}
+              onReset={handleStopwatchReset}
+              onLap={handleStopwatchLap}
+              onSaveSession={handleSaveStopwatchSession}
+              onDeleteSession={handleDeleteStopwatchSession}
             />
           )}
 
@@ -4240,17 +4217,6 @@ Rules:
         habitToEdit={habitToEdit}
       />
 
-      <AddCountdownModal
-        isOpen={isAddCountdownModalOpen}
-        onClose={() => {
-          setIsAddCountdownModalOpen(false);
-          setCountdownToEdit(null);
-        }}
-        onAdd={handleAddCountdown}
-        onUpdate={handleUpdateCountdown}
-        countdownToEdit={countdownToEdit}
-      />
-
       <AddTimerModal 
         isOpen={isAddTimerModalOpen}
         onClose={() => {
@@ -4585,7 +4551,7 @@ Rules:
           {[
             { name: 'Home', icon: Home },
             { name: 'Habits', icon: CheckCircle2 },
-            { name: 'Countdown', icon: Hourglass },
+            { name: 'Stopwatch', icon: Clock },
             { name: 'Timer', icon: Timer },
           ].map((item) => (
             <button
@@ -4646,7 +4612,7 @@ Rules:
                   {[
                     { name: 'Home', icon: Home },
                     { name: 'Habits', icon: CheckCircle2 },
-                    { name: 'Countdown', icon: Hourglass },
+                    { name: 'Stopwatch', icon: Clock },
                     { name: 'Timer', icon: Timer },
                     { name: 'Progress', icon: Activity },
                     { name: 'Settings', icon: Settings },

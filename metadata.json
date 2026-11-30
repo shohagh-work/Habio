@@ -3,5 +3,8 @@
   "description": "Habio: A minimalist habit tracker with AI-powered insights and momentum analysis.",
   "requestFramePermissions": [
     "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
 }

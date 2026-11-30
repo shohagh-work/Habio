@@ -40,14 +40,12 @@ service cloud.firestore {
     //   - date: string (YYYY-MM-DD)
     //   - timestamp: timestamp
     //
-    // Collection: /users/{userId}/countdowns/{countdownId}
+    // Collection: /users/{userId}/stopwatches/{stopwatchId}
     // Fields:
     //   - title: string (required, 1-100 chars)
-    //   - targetDate: string (required, ISO datetime, <= 40 chars)
-    //   - startDate: string (optional, ISO datetime, <= 40 chars)
-    //   - note: string (optional, <= 300 chars)
-    //   - color: string (optional, <= 30 chars)
-    //   - isPinned: bool (optional)
+    //   - elapsedMs: number (required, > 0)
+    //   - laps: list (optional, max 100 items)
+    //   - recordedAt: string (required, ISO datetime, <= 40 chars)
     //   - userId: string (required)
     //   - createdAt: timestamp
     //
@@ -117,16 +115,14 @@ service cloud.firestore {
              isValidDateString(data.date);
     }
 
-    function isValidCountdown(data, userId) {
-      return data.keys().hasAll(['title', 'targetDate', 'userId']) &&
-             data.keys().hasOnly(['id', 'title', 'targetDate', 'startDate', 'note', 'color', 'isPinned', 'createdAt', 'userId']) &&
+    function isValidStopwatch(data, userId) {
+      return data.keys().hasAll(['title', 'elapsedMs', 'recordedAt', 'userId']) &&
+             data.keys().hasOnly(['id', 'title', 'elapsedMs', 'laps', 'recordedAt', 'createdAt', 'userId']) &&
              data.userId == userId &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
-             data.targetDate is string && data.targetDate.size() > 0 && data.targetDate.size() <= 40 &&
-             (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 40)) &&
-             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
-             (!('color' in data) || (data.color is string && data.color.size() <= 30)) &&
-             (!('isPinned' in data) || data.isPinned is bool);
+             data.elapsedMs is number && data.elapsedMs > 0 &&
+             data.recordedAt is string && data.recordedAt.size() > 0 && data.recordedAt.size() <= 40 &&
+             (!('laps' in data) || (data.laps is list && data.laps.size() <= 100 && (data.laps.size() == 0 || data.laps[0] is map)));
     }
 
     function isValidTimer(data, userId) {
@@ -165,10 +161,10 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      match /countdowns/{countdownId} {
+      match /stopwatches/{stopwatchId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidCountdown(request.resource.data, userId);
-        allow update: if isOwner(userId) && isValidCountdown(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
+        allow create: if isOwner(userId) && isValidStopwatch(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidStopwatch(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
         allow delete: if isOwner(userId);
       }
 

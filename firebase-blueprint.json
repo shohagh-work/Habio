@@ -77,22 +77,20 @@
       },
       "required": ["id", "title", "duration", "remaining", "isRunning"]
     },
-    "Countdown": {
-      "title": "Countdown Event",
-      "description": "Defines a target date countdown for milestones, challenges, and events.",
+    "StopwatchSession": {
+      "title": "Stopwatch Session",
+      "description": "Records a saved stopwatch run including total elapsed milliseconds and optional lap splits.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "targetDate": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "startDate": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "note": { "type": "string", "maxLength": 300 },
-        "color": { "type": "string", "maxLength": 30 },
-        "isPinned": { "type": "boolean" },
+        "elapsedMs": { "type": "number" },
+        "laps": { "type": "array", "description": "Up to 100 lap split records." },
+        "recordedAt": { "type": "string", "format": "date-time", "maxLength": 40 },
         "userId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["title", "targetDate", "userId"]
+      "required": ["title", "elapsedMs", "recordedAt", "userId"]
     },
     "Message": {
       "title": "Chat Message",
@@ -120,9 +118,9 @@
       "schema": "HabitLog",
       "description": "Activity logs for habits."
     },
-    "/users/{userId}/countdowns/{countdownId}": {
-      "schema": "Countdown",
-      "description": "Target date countdowns for a specific user."
+    "/users/{userId}/stopwatches/{stopwatchId}": {
+      "schema": "StopwatchSession",
+      "description": "Saved stopwatch sessions for a specific user."
     },
     "/users/{userId}/timers/{timerId}": {
       "schema": "Timer",

@@ -77,7 +77,35 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
-  // API route for AI chat proxy
+  // Shared Gemini client factory (server-side only)
+  const createGeminiClient = () => {
+    const apiKey = [
+      process.env.GEMINI_API_KEY,
+      process.env.HabioAppKey,
+      process.env.GOOGLE_API_KEY,
+    ].find(
+      (k) =>
+        k &&
+        k.length >= 10 &&
+        !k.toLowerCase().includes("todo") &&
+        !k.toLowerCase().includes("your_")
+    );
+
+    if (!apiKey) {
+      return null;
+    }
+
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  };
+
+  // API route for AI chat (Gemini & OpenRouter)
   apiRouter.all("/chat", async (req, res) => {
     if (req.method === 'GET') {
       return res.json({ status: "ok", message: "AI Chat API is ready. Please use POST to chat." });
@@ -89,7 +117,56 @@ async function startServer() {
 
     console.log("[Server] Received chat request (POST)");
     try {
-      const { contents, systemInstruction, tools, model: modelName } = req.body;
+      const { contents, systemInstruction, tools, model: requestedModel } = req.body || {};
+      if (!Array.isArray(contents) || contents.length === 0) {
+        return res.status(400).json({
+          error: "INVALID_REQUEST",
+          message: "Request body must include a non-empty contents array."
+        });
+      }
+
+      const modelName = typeof requestedModel === 'string' && requestedModel.trim()
+        ? requestedModel.trim()
+        : 'gemini-flash-latest';
+
+      const isGeminiModel = modelName.startsWith('gemini-') && !modelName.includes('/');
+
+      if (isGeminiModel) {
+        const ai = createGeminiClient();
+        if (!ai) {
+          return res.status(500).json({
+            error: "GEMINI_KEY_MISSING",
+            message: "Gemini API key is not configured on the server. Please check Settings > Secrets to verify your key."
+          });
+        }
+
+        console.log(`[Server] Calling Gemini API on server (Model: ${modelName})`);
+        const config: any = {
+          systemInstruction,
+          tools: Array.isArray(tools) && tools.length > 0 ? [{ functionDeclarations: tools }] : undefined,
+        };
+
+        // Set thinkingLevel to MINIMAL for Gemini 3 Flash models to avoid thought signature issues
+        if (modelName.includes('gemini-3') && modelName.includes('flash')) {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+        }
+
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents,
+          config,
+        });
+
+        return res.json({
+          candidates: [{
+            content: {
+              role: "model",
+              parts: response.candidates?.[0]?.content?.parts || []
+            },
+            finishReason: response.candidates?.[0]?.finishReason || "STOP"
+          }]
+        });
+      }
       
       // OpenRouter handling
       const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -111,7 +188,7 @@ async function startServer() {
       
       for (const content of contents) {
         const role = content.role === 'model' ? 'assistant' : 'user';
-        const text = content.parts.map((p: any) => p.text).join('\n');
+        const text = (content.parts || []).map((p: any) => p.text || '').join('\n');
         messages.push({ role, content: text });
       }
 
@@ -151,6 +228,9 @@ async function startServer() {
       console.error("[Server] Chat Proxy Error:", error);
       
       let errorMessage = error.message || "An error occurred while processing the chat request.";
+      let statusCode = typeof error.status === 'number' && error.status >= 400 && error.status < 600
+        ? error.status
+        : 500;
       
       // Try to parse JSON error messages from the Gemini SDK
       try {
@@ -159,12 +239,15 @@ async function startServer() {
           if (parsed.error && parsed.error.message) {
             errorMessage = parsed.error.message;
           }
+          if (parsed.error && typeof parsed.error.code === 'number') {
+            statusCode = parsed.error.code;
+          }
         }
       } catch (e) {
         // Ignore parsing errors
       }
 
-      res.status(500).json({ 
+      res.status(statusCode).json({ 
         error: "CHAT_PROXY_ERROR",
         message: errorMessage
       });

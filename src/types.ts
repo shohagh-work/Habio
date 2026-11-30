@@ -45,14 +45,18 @@ export interface Timer {
   userId?: string;
 }
 
-export interface Countdown {
+export interface StopwatchLap {
+  lapNumber: number;
+  splitMs: number;
+  totalMs: number;
+}
+
+export interface StopwatchSession {
   id: string;
   title: string;
-  targetDate: string; // ISO datetime string
-  startDate?: string; // ISO datetime string
-  note?: string;
-  color?: string;
-  isPinned?: boolean;
+  elapsedMs: number;
+  laps: StopwatchLap[];
+  recordedAt: string; // ISO datetime string
   createdAt?: any;
   userId?: string;
 }
